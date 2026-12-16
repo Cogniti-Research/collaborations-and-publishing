@@ -1,4 +1,4 @@
-# Cogniti Research
+# Collaboration and Publishing
 
 This Obsidian vault is published with GitHub Pages at https://cogniti-research.github.io/test/. Every push to `master` rebuilds the site within a minute or two; the Actions tab shows each "pages build and deployment" run.
 

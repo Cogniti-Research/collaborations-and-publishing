@@ -1,33 +1,38 @@
 <#
 .SYNOPSIS
-Brings the study cards in index.md into line with the summary note.
+Brings the contents cards in index.md into line with the published document.
 
 .DESCRIPTION
-Reads the theme (##) and study (###) headings in the summary note, then updates index.md:
-- adds a card for each new study, with its title, authors, year and venue taken from the citation,
-- removes cards for studies that are no longer in the summary,
-- puts themes and cards in the same order as the summary.
+Reads the section (##) and topic (###) headings in the document, then updates index.md:
+- adds a card for each new topic, linking to it, with the first short line under its heading as a subtitle,
+- adds a single card for a section with no topics, linking to the section itself,
+- removes cards for topics that are no longer in the document,
+- puts sections and cards in the same order as the document.
 
-Everything already in index.md is kept as written: the front matter, theme names and descriptions, and
+Everything already in index.md is kept as written: the front matter, section names and descriptions, and
 the wording of existing cards. Tidy a new card's wording in index.md once and later runs leave it alone.
 
-Card links use the short anchors that assets/js/site.js gives each study on the summary page (first
-author's surname and year, e.g. #espinosa-2025). Get-StudyAnchor must stay in step with shortStudyId there.
+Card links use the anchors that assets/js/site.js gives each heading on the document page (its text made
+into a slug, e.g. #research-pitches). ConvertTo-Slug and the de-duplication must stay in step with it.
 
 Runs from the pre-commit hook in scripts/hooks, and works in Windows PowerShell 5.1 and PowerShell 7.
 #>
 param(
-    [string]$SummaryPath = (Join-Path $PSScriptRoot "../Summary of Cogniti Empirical studies/Summary of Cogniti Empirical studies.md"),
+    [string]$DocumentPath = (Join-Path $PSScriptRoot "../content/Cogniti SoTL Collaboration Opportunities 2027.md"),
     [string]$IndexPath = (Join-Path $PSScriptRoot "../index.md")
 )
 
 $ErrorActionPreference = "Stop"
 
 # .NET file calls resolve relative paths against the process directory, so pass them full paths.
-$SummaryPath = (Resolve-Path -LiteralPath $SummaryPath).Path
+$DocumentPath = (Resolve-Path -LiteralPath $DocumentPath).Path
 $IndexPath = (Resolve-Path -LiteralPath $IndexPath).Path
 
-$SummaryUrl = "summary/"
+# The document's permalink, relative to the home page.
+$DocumentUrl = "opportunities/"
+
+# A line under a heading longer than this is body text, too long for a card's subtitle.
+$MaxSubtitleLength = 100
 
 function Read-TextLines([string]$path) {
     # ReadAllText reads UTF-8 with or without a BOM; Get-Content in PowerShell 5.1 would assume ANSI.
@@ -51,120 +56,77 @@ function ConvertTo-Slug([string]$text) {
     return ($slug.Trim() -creplace '[\s_]+', '-')
 }
 
-# Same steps as shortStudyId in assets/js/site.js: "Espinosa, H. G., ... (2025)" becomes espinosa-2025.
-function Get-StudyAnchor([string]$plainHeading) {
-    $surname = $plainHeading.Split(",")[0]
-    $yearMatch = [regex]::Match($plainHeading, '\((\d{4})')
-    if ($yearMatch.Success) {
-        return ConvertTo-Slug ($surname + "-" + $yearMatch.Groups[1].Value)
-    }
-    return ConvertTo-Slug $surname
-}
-
-# "Espinosa, H. G., Whale, S., & Selvan, K. T." becomes "Espinosa, Whale & Selvan".
-function Format-Authors([string]$authors) {
-    $surnames = @($authors -replace '&', ',' -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -cnotmatch '^(?:[A-Z]\.\s*-?\s*)+$' })
-    if ($surnames.Count -eq 0) {
-        return $authors.Trim()
-    }
-    if ($surnames.Count -eq 1) {
-        return $surnames[0]
-    }
-    if ($surnames.Count -gt 4) {
-        return $surnames[0] + " et al."
-    }
-    return ($surnames[0..($surnames.Count - 2)] -join ", ") + " & " + $surnames[-1]
-}
-
-# Picks a short venue out of the text after the title, e.g. "AAEE 2025" or "Journal of Chemical Education".
-function Format-Venue([string]$venue, [string]$year) {
-    $venue = $venue -creplace '^\[[^\]]*\]\.?\s*', ''
-    $venue = $venue -creplace '^In\s+', ''
-    $venue = $venue -creplace '^.*?\(Eds?\.\),\s*', ''
-    if ($venue -match '^https?:') {
+# The first line under a heading, as plain text, when it is short enough for a card's subtitle.
+function Get-Subtitle($lines, [int]$headingIndex) {
+    for ($position = $headingIndex + 1; $position -lt $lines.Count; $position++) {
+        $line = $lines[$position].Trim()
+        if (-not $line) {
+            continue
+        }
+        if ($line -match '^(#|[-*|>]\s|\d+\.\s)') {
+            return ""
+        }
+        $plain = ConvertTo-PlainText $line
+        if ($plain.Length -le $MaxSubtitleLength) {
+            return $plain
+        }
         return ""
     }
-
-    $acronym = [regex]::Match($venue, '\((?<name>[A-Z]{3,}[A-Za-z]*)(?:\s(?<year>\d{4}))?\)')
-    if ($acronym.Success) {
-        $acronymYear = $acronym.Groups["year"].Value
-        if (-not $acronymYear) {
-            $acronymYear = $year
-        }
-        return $acronym.Groups["name"].Value + " " + $acronymYear
-    }
-
-    # Stop at the first sentence end (not an initial like "S."), bracket, or ", 17(2)" / ", advance online".
-    $end = [regex]::Match($venue, '(?<!\b[A-Z])\.(\s|$)|\s\(|,\s+(?=[0-9a-z])')
-    if ($end.Success) {
-        $venue = $venue.Substring(0, $end.Index)
-    }
-    return $venue.Trim().TrimEnd(".")
+    return ""
 }
 
-function New-Card([string]$plainHeading, [string]$anchor) {
-    $title = $plainHeading
-    $meta = ""
-    $citation = [regex]::Match($plainHeading, '^(?<authors>.+?)\s*\((?<year>\d{4})[^)]*\)\.?\s*(?<rest>.*)$')
-    if ($citation.Success) {
-        $year = $citation.Groups["year"].Value
-        $rest = $citation.Groups["rest"].Value
-        $titleEnd = [regex]::Match($rest, '(?<=[.?!])\s|\s(?=\[)')
-        if ($titleEnd.Success) {
-            $title = $rest.Substring(0, $titleEnd.Index)
-            $venue = Format-Venue $rest.Substring($titleEnd.Index + 1) $year
-        }
-        else {
-            $title = $rest
-            $venue = ""
-        }
-        $title = $title.Trim().TrimEnd(".")
-        $meta = (Format-Authors $citation.Groups["authors"].Value) + " (" + $year + ")"
-        if ($venue) {
-            # Middle dot, written as a code so Windows PowerShell 5.1 reads this file correctly without a BOM.
-            $meta += " " + [char]0x00B7 + " " + $venue
-        }
-    }
-
+function New-Card([string]$title, [string]$anchor, [string]$subtitle) {
     $linkText = $title -replace '([\[\]])', '\$1'
-    $lines = @("- [" + $linkText + "](" + $SummaryUrl + "#" + $anchor + ")")
-    if ($meta) {
-        $lines += "  " + $meta
+    $lines = @("- [" + $linkText + "](" + $DocumentUrl + "#" + $anchor + ")")
+    if ($subtitle) {
+        $lines += "  " + $subtitle
     }
     return , $lines
 }
 
-# Themes and studies in summary order, with the same de-duplicated anchors the summary page uses.
-function Read-Summary([string]$path) {
-    $themes = New-Object System.Collections.ArrayList
+# Sections and topics in document order, with the same de-duplicated anchors the document page uses.
+function Read-Document([string]$path) {
+    $lines = Read-TextLines $path
+    $sections = New-Object System.Collections.ArrayList
     $usedAnchors = @{}
-    $theme = $null
-    foreach ($line in (Read-TextLines $path)) {
-        $heading = [regex]::Match($line, '^(?<level>#{2,3})\s+(?<text>.+?)\s*$')
+    $section = $null
+
+    $start = 0
+    if ($lines.Count -gt 0 -and $lines[0] -eq "---") {
+        for ($start = 1; $start -lt $lines.Count; $start++) {
+            if ($lines[$start] -eq "---") {
+                $start++
+                break
+            }
+        }
+    }
+
+    for ($position = $start; $position -lt $lines.Count; $position++) {
+        $heading = [regex]::Match($lines[$position], '^(?<level>#{2,3})\s+(?<text>.+?)\s*$')
         if (-not $heading.Success) {
             continue
         }
         $plain = ConvertTo-PlainText $heading.Groups["text"].Value
-        if ($heading.Groups["level"].Value -eq "##") {
-            $theme = [pscustomobject]@{ Name = $plain; Studies = (New-Object System.Collections.ArrayList) }
-            [void]$themes.Add($theme)
+        $baseAnchor = ConvertTo-Slug $plain
+        $anchor = $baseAnchor
+        for ($suffix = 2; $usedAnchors.ContainsKey($anchor); $suffix++) {
+            $anchor = $baseAnchor + "-" + $suffix
         }
-        else {
-            $baseAnchor = Get-StudyAnchor $plain
-            $anchor = $baseAnchor
-            for ($suffix = 2; $usedAnchors.ContainsKey($anchor); $suffix++) {
-                $anchor = $baseAnchor + "-" + $suffix
-            }
-            $usedAnchors[$anchor] = $true
-            if ($theme) {
-                [void]$theme.Studies.Add([pscustomobject]@{ Heading = $plain; Anchor = $anchor })
-            }
+        $usedAnchors[$anchor] = $true
+        $entry = [pscustomobject]@{ Heading = $plain; Anchor = $anchor; Subtitle = (Get-Subtitle $lines $position) }
+
+        if ($heading.Groups["level"].Value -eq "##") {
+            $section = [pscustomobject]@{ Name = $plain; Self = $entry; Topics = (New-Object System.Collections.ArrayList) }
+            [void]$sections.Add($section)
+        }
+        elseif ($section) {
+            [void]$section.Topics.Add($entry)
         }
     }
-    return , $themes
+    return , $sections
 }
 
-# Splits index.md into front matter, the text before the first theme, and theme sections with their cards.
+# Splits index.md into front matter, the text before the first section, and sections with their cards.
 function Read-Index([string]$path) {
     $lines = Read-TextLines $path
     $index = [pscustomobject]@{
@@ -189,12 +151,12 @@ function Read-Index([string]$path) {
     $card = $null
     for (; $position -lt $lines.Count; $position++) {
         $line = $lines[$position]
-        $themeHeading = [regex]::Match($line, '^##\s+(?<name>.+?)\s*$')
-        $cardLink = [regex]::Match($line, '^[-*]\s+\[.*\]\(' + [regex]::Escape($SummaryUrl) + '#(?<anchor>[^)\s]+)\)')
+        $sectionHeading = [regex]::Match($line, '^##\s+(?<name>.+?)\s*$')
+        $cardLink = [regex]::Match($line, '^[-*]\s+\[.*\]\(' + [regex]::Escape($DocumentUrl) + '#(?<anchor>[^)\s]+)\)')
 
-        if ($themeHeading.Success) {
+        if ($sectionHeading.Success) {
             $section = [pscustomobject]@{
-                Name = $themeHeading.Groups["name"].Value
+                Name = $sectionHeading.Groups["name"].Value
                 Description = (New-Object System.Collections.ArrayList)
                 Cards = [ordered]@{}
             }
@@ -238,38 +200,47 @@ function Get-TrimmedBlock($lines) {
     return , $block[$first..$last]
 }
 
-# The index section that already holds most of this theme's studies, else one with the same name.
-function Find-Section($theme, $sections, $claimed) {
+# The topics a section's cards link to: its ### topics, or the section itself when it has none.
+function Get-CardEntries($section) {
+    if ($section.Topics.Count -gt 0) {
+        return , @($section.Topics)
+    }
+    return , @($section.Self)
+}
+
+# The index section that already holds most of this section's cards, else one with the same name.
+function Find-IndexSection($section, $indexSections, $claimed) {
+    $entries = Get-CardEntries $section
     $best = $null
     $bestCount = 0
-    foreach ($section in $sections) {
-        if ($claimed.Contains($section)) {
+    foreach ($indexSection in $indexSections) {
+        if ($claimed.Contains($indexSection)) {
             continue
         }
-        $count = @($theme.Studies | Where-Object { $section.Cards.Contains($_.Anchor) }).Count
+        $count = @($entries | Where-Object { $indexSection.Cards.Contains($_.Anchor) }).Count
         if ($count -gt $bestCount) {
-            $best = $section
+            $best = $indexSection
             $bestCount = $count
         }
     }
     if ($best) {
         return $best
     }
-    foreach ($section in $sections) {
-        if (-not $claimed.Contains($section) -and (ConvertTo-Slug $section.Name) -eq (ConvertTo-Slug $theme.Name)) {
-            return $section
+    foreach ($indexSection in $indexSections) {
+        if (-not $claimed.Contains($indexSection) -and (ConvertTo-Slug $indexSection.Name) -eq (ConvertTo-Slug $section.Name)) {
+            return $indexSection
         }
     }
     return $null
 }
 
-$themes = Read-Summary $SummaryPath
+$sections = Read-Document $DocumentPath
 $index = Read-Index $IndexPath
 
 $existingCards = @{}
-foreach ($section in $index.Sections) {
-    foreach ($anchor in $section.Cards.Keys) {
-        $existingCards[$anchor] = $section.Cards[$anchor]
+foreach ($indexSection in $index.Sections) {
+    foreach ($anchor in $indexSection.Cards.Keys) {
+        $existingCards[$anchor] = $indexSection.Cards[$anchor]
     }
 }
 
@@ -286,17 +257,14 @@ if ($intro.Count -gt 0) {
 
 $claimed = New-Object System.Collections.ArrayList
 $added = 0
-foreach ($theme in $themes) {
-    if ($theme.Studies.Count -eq 0) {
-        continue
-    }
-    $section = Find-Section $theme $index.Sections $claimed
-    $name = $theme.Name
+foreach ($section in $sections) {
+    $indexSection = Find-IndexSection $section $index.Sections $claimed
+    $name = $section.Name
     $description = @()
-    if ($section) {
-        [void]$claimed.Add($section)
-        $name = $section.Name
-        $description = Get-TrimmedBlock $section.Description
+    if ($indexSection) {
+        [void]$claimed.Add($indexSection)
+        $name = $indexSection.Name
+        $description = Get-TrimmedBlock $indexSection.Description
     }
 
     [void]$output.Add("## " + $name)
@@ -305,12 +273,12 @@ foreach ($theme in $themes) {
         $output.AddRange($description)
         [void]$output.Add("")
     }
-    foreach ($study in $theme.Studies) {
-        if ($existingCards.ContainsKey($study.Anchor)) {
-            $output.AddRange(@($existingCards[$study.Anchor]))
+    foreach ($entry in (Get-CardEntries $section)) {
+        if ($existingCards.ContainsKey($entry.Anchor)) {
+            $output.AddRange(@($existingCards[$entry.Anchor]))
         }
         else {
-            $output.AddRange((New-Card $study.Heading $study.Anchor))
+            $output.AddRange((New-Card $entry.Heading $entry.Anchor $entry.Subtitle))
             $added++
         }
     }

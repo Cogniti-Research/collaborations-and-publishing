@@ -220,7 +220,7 @@ a:hover {
   color: var(--accent);
 }
 
-/* Home: themes and study cards */
+/* Home: sections and contents cards */
 
 .home-content {
   padding-bottom: 48px;
@@ -336,7 +336,7 @@ a:hover {
   margin: 32px 0 12px;
   padding-top: 24px;
   border-top: 1px solid var(--border);
-  font-size: 1.05rem;
+  font-size: 1.2rem;
   font-weight: 600;
   line-height: 1.45;
 }
@@ -351,8 +351,77 @@ a:hover {
   scroll-margin-top: calc(var(--header-height) + 16px);
 }
 
+/* Venue headings, e.g. a journal name linking to its site. */
+.prose h4 {
+  margin: 32px 0 6px;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.prose h4 a {
+  text-decoration: none;
+}
+
+.prose h4 a:hover {
+  text-decoration: underline;
+}
+
+/* The subtitle under the page title. */
+.prose h1 + p {
+  margin-bottom: 28px;
+  color: var(--muted);
+  font-size: 1.15rem;
+}
+
 .prose p {
   margin: 0 0 1em;
+}
+
+.prose ul,
+.prose ol {
+  margin: 0 0 1em;
+  padding-left: 1.5em;
+}
+
+.prose li {
+  margin-bottom: 0.35em;
+}
+
+.prose li > ul,
+.prose li > ol {
+  margin: 0.35em 0 0;
+}
+
+.prose blockquote {
+  margin: 0 0 1em;
+  padding: 4px 0 4px 16px;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+
+.prose blockquote p {
+  margin: 0;
+}
+
+.prose table {
+  width: 100%;
+  margin: 0 0 1.5em;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.prose th,
+.prose td {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose th {
+  background: var(--accent-soft);
+  font-weight: 600;
 }
 
 .back-to-top {

@@ -1,64 +1,53 @@
 (function () {
   const slugify = (text) => text.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-");
 
-  // Study headings are full citations, so Jekyll's generated IDs are very long and change
-  // whenever a citation is edited. Give each one a short anchor: first author's surname and
-  // year, e.g. "Espinosa, H. G., ... (2025)" becomes #espinosa-2025.
+  // Give each section (h2) and topic (h3) a stable anchor made from its text, e.g.
+  // "1. AI agent adoption, student use and learning analytics" becomes
+  // #1-ai-agent-adoption-student-use-and-learning-analytics. A repeated heading gets -2, -3 and so on.
   // scripts/Update-Index.ps1 builds the home page links the same way; keep the two in step.
-  function shortStudyId(heading) {
-    const text = heading.textContent;
-    const surname = text.split(",")[0];
-    const yearMatch = text.match(/\((\d{4})/);
-    return {
-      id: slugify(surname + (yearMatch ? "-" + yearMatch[1] : "")),
-      label: surname.trim() + (yearMatch ? " (" + yearMatch[1] + ")" : "")
-    };
-  }
-
-  function buildSummaryContents() {
+  function buildDocumentContents() {
     const tocList = document.getElementById("toc-list");
     if (!tocList) {
       return;
     }
 
     const usedIds = new Set();
-    const themes = document.createElement("ol");
-    let currentStudies = null;
+    const sections = document.createElement("ol");
+    let currentTopics = null;
 
     document.querySelectorAll(".content h2, .content h3").forEach((heading) => {
-      if (heading.tagName === "H2") {
-        const item = document.createElement("li");
-        item.innerHTML = '<a href="#' + heading.id + '"></a>';
-        item.firstChild.textContent = heading.textContent;
-        currentStudies = document.createElement("ol");
-        item.appendChild(currentStudies);
-        themes.appendChild(item);
-      } else {
-        const study = shortStudyId(heading);
-        let id = study.id;
-        for (let suffix = 2; usedIds.has(id); suffix++) {
-          id = study.id + "-" + suffix;
-        }
-        usedIds.add(id);
-        heading.id = id;
+      const label = heading.textContent.trim();
+      const baseId = slugify(label);
+      let id = baseId;
+      for (let suffix = 2; usedIds.has(id); suffix++) {
+        id = baseId + "-" + suffix;
+      }
+      usedIds.add(id);
+      heading.id = id;
 
-        if (currentStudies) {
-          const item = document.createElement("li");
-          item.innerHTML = '<a href="#' + id + '"></a>';
-          item.firstChild.textContent = study.label;
-          currentStudies.appendChild(item);
-        }
+      const item = document.createElement("li");
+      item.innerHTML = '<a href="#' + id + '"></a>';
+      item.firstChild.textContent = label;
+
+      if (heading.tagName === "H2") {
+        currentTopics = document.createElement("ol");
+        item.appendChild(currentTopics);
+        sections.appendChild(item);
+      } else if (currentTopics) {
+        currentTopics.appendChild(item);
       }
     });
 
-    tocList.appendChild(themes);
+    // A section with no topics needs no empty nested list.
+    sections.querySelectorAll("ol:empty").forEach((emptyList) => emptyList.remove());
+    tocList.appendChild(sections);
 
     // On narrow screens the contents sit above the article, so start them collapsed.
     if (window.matchMedia("(max-width: 900px)").matches) {
       tocList.closest("details").open = false;
     }
 
-    // The short IDs did not exist when the browser first looked for the URL's #anchor.
+    // The anchors did not exist when the browser first looked for the URL's #anchor.
     if (location.hash) {
       const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
       if (target) {
@@ -67,27 +56,29 @@
     }
   }
 
-  function buildHomeThemes() {
+  function buildHomeSections() {
     const chips = document.getElementById("theme-chips");
     if (!chips) {
       return;
     }
 
-    const themeHeadings = document.querySelectorAll(".home-content h2");
-    let studyCount = 0;
+    const sectionHeadings = document.querySelectorAll(".home-content h2");
+    let topicCount = 0;
 
-    themeHeadings.forEach((heading) => {
+    sectionHeadings.forEach((heading) => {
       let list = heading.nextElementSibling;
       while (list && list.tagName !== "UL" && list.tagName !== "H2") {
         list = list.nextElementSibling;
       }
       const count = list && list.tagName === "UL" ? list.children.length : 0;
-      studyCount += count;
+      topicCount += count;
 
-      const badge = document.createElement("span");
-      badge.className = "count";
-      badge.textContent = count === 1 ? "1 study" : count + " studies";
-      heading.appendChild(badge);
+      if (count > 1) {
+        const badge = document.createElement("span");
+        badge.className = "count";
+        badge.textContent = count;
+        heading.appendChild(badge);
+      }
 
       const chip = document.createElement("a");
       chip.href = "#" + heading.id;
@@ -95,15 +86,15 @@
       chips.appendChild(chip);
     });
 
-    chips.hidden = themeHeadings.length === 0;
+    chips.hidden = sectionHeadings.length === 0;
 
     const stats = document.getElementById("hero-stats");
-    if (stats && studyCount > 0) {
-      stats.textContent = studyCount + " studies across " + themeHeadings.length + " themes";
+    if (stats && topicCount > 0) {
+      stats.textContent = topicCount + " topics across " + sectionHeadings.length + " sections";
       stats.hidden = false;
     }
   }
 
-  buildSummaryContents();
-  buildHomeThemes();
+  buildDocumentContents();
+  buildHomeSections();
 })();

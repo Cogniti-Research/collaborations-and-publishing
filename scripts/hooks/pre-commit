@@ -1,5 +1,5 @@
 #!/bin/sh
-# Brings the study cards in index.md into line with the summary note and adds index.md to the commit.
+# Brings the contents cards in index.md into line with the published document and adds index.md to the commit.
 # A failure is reported but never blocks the commit, so Obsidian Git backups keep running.
 # Enable once per computer from the vault folder: git config core.hooksPath scripts/hooks
 

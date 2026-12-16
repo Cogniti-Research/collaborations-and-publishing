@@ -1,5 +1,5 @@
 title: Cogniti Research
-description: Summaries of published empirical studies on the use of Cogniti AI agents in teaching and learning.
+description: Research collaborations and shorter dissemination opportunities for educators using Cogniti AI agents in teaching and learning.
 
 markdown: kramdown
 kramdown:
@@ -17,8 +17,8 @@ defaults:
 nav:
   - title: Home
     url: /
-  - title: Full Summary
-    url: /summary/
+  - title: Full Document
+    url: /opportunities/
 
 exclude:
   - README.md
